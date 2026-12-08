@@ -10,7 +10,10 @@ fn main() {
     for stream in listener.incoming() {
         let stream = stream.unwrap();
 
-        handle_connection(stream);
+        // Spawn infinite threads. Not production code.
+        thread::spawn(|| {
+            handle_connection(stream);
+        });
     }
 }
 
