@@ -1,21 +1,25 @@
+//! A simple thread pool implementation in Rust.
+//! 
+//! The thread pool maintains a fixed number of worker threads that receive and execute jobs from a shared message channel.
+
 use std::{thread, 
     sync::{mpsc, Arc, Mutex},
 };
 
+/// A pool of worker threads that execute submitted jobs.
+///
+/// The thread pool maintains a fixed number of workers that receive and
+/// execute jobs from a shared message channel.
 pub struct ThreadPool {
     workers: Vec<Worker>,
     sender: Option<mpsc::Sender<Job>>,
 }
 
+/// A job that can be sent to a worker thread and executed once.
 type Job = Box<dyn FnOnce() + Send + 'static>;
 
 impl ThreadPool {
-    /// Create a new ThreadPool.
-    ///
-    /// The size is the number of threads in the pool.
-    ///
-    /// Alternatively, you could use a build function to return a Result, 
-    /// but for this example, we'll keep it simple and just panic if the size is zero.
+    /// Create a new ThreadPool with the specified number of threads.
     /// 
     /// # Panics
     ///
@@ -41,6 +45,9 @@ impl ThreadPool {
         ThreadPool { workers, sender: Some(sender) }
     }
 
+    /// Sends a job to the thread pool for execution.
+    ///
+    /// The job is executed by the next available worker thread.    
     pub fn execute<F>(&self, f: F)
     where
         F: FnOnce() + Send + 'static,
@@ -48,9 +55,15 @@ impl ThreadPool {
         let job = Box::new(f);
 
         self.sender.as_ref().unwrap().send(job).unwrap();
-    }
+    }   
 }
 
+/// Shuts down the thread pool when it goes out of scope.
+///
+/// Drops the message sender to disconnect the channel, allowing workers
+/// to finish their current jobs and exit their receive loops. Then joins
+/// each worker thread to ensure they have finished before the pool is dropped.
+//
 // Note that, because drop can be called when panicking, the unwrap could also panic and cause a double panic, 
 // which immediately crashes the program and ends any cleanup in progress. This is fine for an example program, 
 // but it isn’t recommended for production code.
@@ -66,13 +79,17 @@ impl Drop for ThreadPool {
     }
 }
 
-
+/// A worker thread responsible for receiving and executing jobs.
 struct Worker {
     id: usize,
     thread: thread::JoinHandle<()>,
 }
 
 impl Worker {
+    /// Creates a new worker and starts its thread.
+    ///
+    /// The worker waits for jobs on the shared receiver and executes them
+    /// as they become available. It exits when the message channel disconnects.
     fn new(id: usize, receiver: Arc<Mutex<mpsc::Receiver<Job>>>) -> Worker {
         // Worker::new spawns a thread and attaches an id to it.
         //
@@ -100,7 +117,7 @@ impl Worker {
                         println!("Worker {id} disconnected; shutting down.");
                         break;
                     }
-                }
+                }    
             }
         });
 
