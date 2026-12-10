@@ -1,8 +1,13 @@
-use std::thread;
+use std::{thread, 
+    sync::{mpsc, Arc, Mutex},
+};
 
 pub struct ThreadPool {
-    threads: Vec<thread::JoinHandle<()>>,
+    workers: Vec<Worker>,
+    sender: mpsc::Sender<Job>,
 }
+
+type Job = Box<dyn FnOnce() + Send + 'static>;
 
 impl ThreadPool {
     /// Create a new ThreadPool.
@@ -18,19 +23,64 @@ impl ThreadPool {
     pub fn new(size: usize) -> ThreadPool {
         assert!(size > 0);
 
-        let mut threads = Vec::with_capacity(size); // with_capacity preallocates the size of the vector to optimize performance
+        let (sender, receiver) = mpsc::channel();
+
+        let receiver = Arc::new(Mutex::new(receiver));
+
+        // with_capacity preallocates the size of the vector to optimize performance
+        let mut workers = Vec::with_capacity(size);
 
         for _ in 0..size {
-            // create some threads and store them in the vector
+            // generate an id for each worker
+            let id = workers.len();
+
+            // create a new worker and push it to the vector
+            workers.push(Worker::new(id, Arc::clone(&receiver)));
         }
 
-        ThreadPool { threads }
+        ThreadPool { workers, sender }
     }
 
     pub fn execute<F>(&self, f: F)
     where
         F: FnOnce() + Send + 'static,
     {
-        // Implementation goes here
+        let job = Box::new(f);
+        self.sender.send(job).unwrap();
+    }
+}
+
+struct Worker {
+    id: usize,
+    thread: thread::JoinHandle<()>,
+}
+
+impl Worker {
+    fn new(id: usize, receiver: Arc<Mutex<mpsc::Receiver<Job>>>) -> Worker {
+        // Worker::new spawns a thread and attaches an id to it.
+        //
+        // # Panics
+        //
+        // thread::spawn will panic if the thread cannot be created.
+        // In production code, you might want to use thread::Builder which returns a Result.
+        let thread = thread::spawn(move || {
+
+            // loop { let job = [...]} is used here because let drops the mutex once the job is received.
+            // while let, if let, and match would not work because they would hold the mutex lock for the entire block, 
+            // preventing other threads from accessing the receiver until the job is processed.
+            loop {
+                let job = receiver
+                    .lock().expect("Worker {id} should be able to lock the receiver.")
+                    // unwrap is safe here because we know the sender will not be dropped until the ThreadPool is dropped
+                    // on program close.
+                    .recv().unwrap();
+
+                println!("Worker {id} got a job; executing.");
+
+                job();
+            }
+        });
+
+        Worker { id, thread }
     }
 }
