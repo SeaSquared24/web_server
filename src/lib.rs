@@ -4,7 +4,7 @@ use std::{thread,
 
 pub struct ThreadPool {
     workers: Vec<Worker>,
-    sender: mpsc::Sender<Job>,
+    sender: Option<mpsc::Sender<Job>>,
 }
 
 type Job = Box<dyn FnOnce() + Send + 'static>;
@@ -38,7 +38,7 @@ impl ThreadPool {
             workers.push(Worker::new(id, Arc::clone(&receiver)));
         }
 
-        ThreadPool { workers, sender }
+        ThreadPool { workers, sender: Some(sender) }
     }
 
     pub fn execute<F>(&self, f: F)
@@ -46,9 +46,26 @@ impl ThreadPool {
         F: FnOnce() + Send + 'static,
     {
         let job = Box::new(f);
-        self.sender.send(job).unwrap();
+
+        self.sender.as_ref().unwrap().send(job).unwrap();
     }
 }
+
+// Note that, because drop can be called when panicking, the unwrap could also panic and cause a double panic, 
+// which immediately crashes the program and ends any cleanup in progress. This is fine for an example program, 
+// but it isn’t recommended for production code.
+impl Drop for ThreadPool {
+    fn drop(&mut self) {
+        drop(self.sender.take());
+
+        for worker in self.workers.drain(..) {
+            println!("Shutting down worker {}", worker.id);
+
+            worker.thread.join().unwrap();
+        }
+    }
+}
+
 
 struct Worker {
     id: usize,
@@ -69,15 +86,21 @@ impl Worker {
             // while let, if let, and match would not work because they would hold the mutex lock for the entire block, 
             // preventing other threads from accessing the receiver until the job is processed.
             loop {
-                let job = receiver
+                let message = receiver
                     .lock().expect("Worker {id} should be able to lock the receiver.")
-                    // unwrap is safe here because we know the sender will not be dropped until the ThreadPool is dropped
-                    // on program close.
-                    .recv().unwrap();
+                    .recv();
 
-                println!("Worker {id} got a job; executing.");
+                match message {
+                    Ok(job) => {
+                        println!("Worker {id} got a job; executing.");
 
-                job();
+                        job();
+                    }
+                    Err(_) => {
+                        println!("Worker {id} disconnected; shutting down.");
+                        break;
+                    }
+                }
             }
         });
 
