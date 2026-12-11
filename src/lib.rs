@@ -124,3 +124,56 @@ impl Worker {
         Worker { id, thread }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+use super::*;
+
+    #[test]
+    fn test_execute() {
+        let pool = ThreadPool::new(1);
+        let (tx, rx) = mpsc::channel();
+
+        pool.execute(move || {
+            let result = 2 + 2;
+            tx.send(result).unwrap();
+        });
+
+        assert_eq!(rx.recv().unwrap(), 4);
+    }
+
+    #[test]
+    fn test_multiple_executions() {
+        let pool = ThreadPool::new(4);
+        let (tx, rx) = mpsc::channel();
+        let mut received = Vec::new();
+        
+        // pass off the jobs which in this case is just to simply announce which job they have.
+        //
+        // we don't need a reference to thread because the for loop makes the variable fresh in each loop.
+        for thread in 0..4 {
+            let tx = tx.clone();
+
+            pool.execute(move || {
+                tx.send(thread).unwrap();
+            });
+        }
+
+        // receipt of responses is saved separately because we want to see the jobs actually running concurrently.
+        for _ in 0..4 {
+            received.push(rx.recv().unwrap());
+        }
+
+        // sort is sort of required because threads don't necessarily execute in order.
+        received.sort();
+        assert_eq!(received, [0, 1, 2, 3]);
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_zero_sized_pool() {
+        ThreadPool::new(0);
+    }
+}
