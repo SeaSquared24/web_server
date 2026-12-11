@@ -2,7 +2,8 @@
 //! 
 //! The thread pool maintains a fixed number of worker threads that receive and execute jobs from a shared message channel.
 
-use std::{thread, 
+use std::{ 
+    thread,
     sync::{mpsc, Arc, Mutex},
 };
 
@@ -127,9 +128,27 @@ impl Worker {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc;
+    use std::{sync::mpsc};
 
 use super::*;
+
+    #[test]
+
+    fn test_graceful_shutdown() {
+        
+        {
+            let _pool = ThreadPool::new(4);
+        } // drop executes here
+
+        assert!(true); // meaningless assertion to prove that the code gets to this point
+    }
+
+    #[test]
+    fn test_worker_count() {
+        let pool = ThreadPool::new(10);
+
+        assert_eq!(pool.workers.len(), 10)    
+    }
 
     #[test]
     fn test_execute() {
@@ -145,7 +164,7 @@ use super::*;
     }
 
     #[test]
-    fn test_multiple_executions() {
+    fn test_concurrent_executions() {
         let pool = ThreadPool::new(4);
         let (tx, rx) = mpsc::channel();
         let mut received = Vec::new();
