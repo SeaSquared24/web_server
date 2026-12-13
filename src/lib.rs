@@ -1,10 +1,10 @@
 //! A simple thread pool implementation in Rust.
-//! 
+//!
 //! The thread pool maintains a fixed number of worker threads that receive and execute jobs from a shared message channel.
 
-use std::{ 
+use std::{
+    sync::{Arc, Mutex, mpsc},
     thread,
-    sync::{mpsc, Arc, Mutex},
 };
 
 /// A pool of worker threads that execute submitted jobs.
@@ -21,7 +21,7 @@ type Job = Box<dyn FnOnce() + Send + 'static>;
 
 impl ThreadPool {
     /// Create a new ThreadPool with the specified number of threads.
-    /// 
+    ///
     /// # Panics
     ///
     /// The `new` function will panic if the size is zero.
@@ -43,7 +43,10 @@ impl ThreadPool {
             workers.push(Worker::new(id, Arc::clone(&receiver)));
         }
 
-        ThreadPool { workers, sender: Some(sender) }
+        ThreadPool {
+            workers,
+            sender: Some(sender),
+        }
     }
 
     /// Sends a job to the thread pool for execution.
@@ -56,7 +59,7 @@ impl ThreadPool {
         let job = Box::new(f);
 
         self.sender.as_ref().unwrap().send(job).unwrap();
-    }   
+    }
 }
 
 /// Shuts down the thread pool when it goes out of scope.
@@ -65,8 +68,8 @@ impl ThreadPool {
 /// to finish their current jobs and exit their receive loops. Then joins
 /// each worker thread to ensure they have finished before the pool is dropped.
 //
-// Note that, because drop can be called when panicking, the unwrap could also panic and cause a double panic, 
-// which immediately crashes the program and ends any cleanup in progress. This is fine for an example program, 
+// Note that, because drop can be called when panicking, the unwrap could also panic and cause a double panic,
+// which immediately crashes the program and ends any cleanup in progress. This is fine for an example program,
 // but it isn’t recommended for production code.
 impl Drop for ThreadPool {
     fn drop(&mut self) {
@@ -99,13 +102,13 @@ impl Worker {
         // thread::spawn will panic if the thread cannot be created.
         // In production code, you might want to use thread::Builder which returns a Result.
         let thread = thread::spawn(move || {
-
             // loop { let job = [...]} is used here because let drops the mutex once the job is received.
-            // while let, if let, and match would not work because they would hold the mutex lock for the entire block, 
+            // while let, if let, and match would not work because they would hold the mutex lock for the entire block,
             // preventing other threads from accessing the receiver until the job is processed.
             loop {
                 let message = receiver
-                    .lock().expect("Worker {id} should be able to lock the receiver.")
+                    .lock()
+                    .expect("Worker {id} should be able to lock the receiver.")
                     .recv();
 
                 match message {
@@ -118,7 +121,7 @@ impl Worker {
                         println!("Worker {id} disconnected; shutting down.");
                         break;
                     }
-                }    
+                }
             }
         });
 
@@ -128,14 +131,13 @@ impl Worker {
 
 #[cfg(test)]
 mod tests {
-    use std::{sync::mpsc};
+    use std::sync::mpsc;
 
-use super::*;
+    use super::*;
 
     #[test]
 
     fn test_graceful_shutdown() {
-        
         {
             let _pool = ThreadPool::new(4);
         } // drop executes here
@@ -147,7 +149,7 @@ use super::*;
     fn test_worker_count() {
         let pool = ThreadPool::new(10);
 
-        assert_eq!(pool.workers.len(), 10)    
+        assert_eq!(pool.workers.len(), 10)
     }
 
     #[test]
@@ -168,7 +170,7 @@ use super::*;
         let pool = ThreadPool::new(4);
         let (tx, rx) = mpsc::channel();
         let mut received = Vec::new();
-        
+
         // pass off the jobs which in this case is just to simply announce which job they have.
         //
         // we don't need a reference to thread because the for loop makes the variable fresh in each loop.
